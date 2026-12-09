@@ -2,22 +2,26 @@
 set -euo pipefail
 
 PG_VERSION="17"
-DB_NAME="lab"
-DB_USER="admin"
-DB_PASS="D3v0pers"
+DB_NAME="app_dev"
+DB_USER="app_user"
+DB_PASS="DevPass#2026"
 SUBNET_CIDR="192.168.15.0/24"
 
 export DEBIAN_FRONTEND=noninteractive
 
-apt-get update -y
-apt-get install -y curl ca-certificates gnupg lsb-release
+# Remove eventual lista de repositório inválida de execuções anteriores
+rm -f /etc/apt/sources.list.d/pgdg.list
 
-# Adiciona repositório oficial do PostgreSQL (PGDG)
+apt-get update -y
+apt-get install -y curl ca-certificates gnupg
+
+# Adiciona repositório oficial do PostgreSQL (PGDG) usando /etc/os-release
 install -d /usr/share/postgresql-common/pgdg
 curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
   -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
 
-echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb-release -cs)-pgdg main" \
+. /etc/os-release
+echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
   > /etc/apt/sources.list.d/pgdg.list
 
 apt-get update -y
@@ -56,6 +60,23 @@ END
 
 SELECT 'CREATE DATABASE ${DB_NAME} OWNER ${DB_USER}'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${DB_NAME}')\gexec
+SQL
+
+# Cria tabela de exemplo e insere registros iniciais de forma idempotente
+PGPASSWORD="${DB_PASS}" psql -h 127.0.0.1 -p 5432 -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 <<SQL
+CREATE TABLE IF NOT EXISTS clientes (
+    id SERIAL PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL,
+    email VARCHAR(160) UNIQUE NOT NULL,
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO clientes (nome, email)
+VALUES
+    ('Ana Souza', 'ana.souza@exemplo.local'),
+    ('Bruno Lima', 'bruno.lima@exemplo.local')
+ON CONFLICT (email) DO NOTHING;
 SQL
 
 echo "PostgreSQL ${PG_VERSION} provisionado com sucesso."
